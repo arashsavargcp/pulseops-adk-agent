@@ -1,0 +1,98 @@
+name: PulseOps AgentOps CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  lint-and-unit-tests:
+    name: Lint, Type Check & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Run Ruff lint check
+        run: uv run ruff check app tests eval
+
+      - name: Run Mypy static type check
+        run: uv run mypy app eval
+
+      - name: Run deterministic unit tests
+        run: uv run pytest tests/unit -v
+
+      - name: Validate golden evalset JSON schema
+        run: |
+          uv run python -c "
+          import json, pathlib
+          p = pathlib.Path('tests/eval/evalsets/pulseops_golden.evalset.json')
+          data = json.loads(p.read_text())
+          assert len(data['eval_cases']) >= 5, 'Expected >= 5 golden eval cases'
+          print(f'Validated {len(data[\"eval_cases\"])} golden eval cases.')
+          "
+
+  terraform-validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform fmt check
+        working-directory: deployment/terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init & validate
+        working-directory: deployment/terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  agent-eval-gate:
+    name: Vertex AI Evaluation Gate (main only)
+    if: github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != '' && vars.GCP_WIF_PROVIDER != ''
+    needs: [lint-and-unit-tests, terraform-validate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CICD_SA_EMAIL }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Run Vertex AI GenAI Eval SDK v2 regression gate
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_LOCATION: ${{ vars.GCP_REGION || 'us-central1' }}
+          EVAL_RESULTS_GCS_URI: ${{ vars.EVAL_RESULTS_GCS_URI }}
+        run: uv run python eval/run_vertex_eval.py

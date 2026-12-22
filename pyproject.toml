@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pulseops-adk-agent"
+version = "1.0.0"
+description = "Synthetic enterprise Incident Triage & Remediation Copilot built with Google ADK demonstrating full AgentOps best practices."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "google-adk>=1.14.0",
+    "google-cloud-aiplatform[agent_engines,adk]>=1.112.0",
+    "google-cloud-dlp>=3.25.0",
+    "google-cloud-logging>=3.11.0",
+    "google-cloud-secret-manager>=2.21.0",
+    "google-genai>=1.36.0",
+    "opentelemetry-api>=1.27.0",
+    "opentelemetry-exporter-gcp-trace>=1.7.0",
+    "opentelemetry-sdk>=1.27.0",
+    "pydantic>=2.9.0",
+    "python-dotenv>=1.0.1",
+    "sqlalchemy>=2.0.36",
+    "aiosqlite>=0.20.0",
+    "cloudpickle>=3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.13.0",
+    "pandas>=2.2.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.agents-cli]
+agent_dir = "app"
+deployment_target = "agent_runtime"
+region = "us-central1"
+session_type = "agent_platform_sessions"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
